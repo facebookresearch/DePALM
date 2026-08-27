@@ -121,6 +121,8 @@ class IAccelerator:
             return torch.float32
         elif float_type == "float16":
             return torch.float16
+        elif float_type in {"bfloat16", "bf16"}:
+            return torch.bfloat16
         else:
             raise ValueError(f"Don't know float type {float_type}")
 
@@ -138,7 +140,7 @@ class IAccelerator:
 
     def prepare_model(self, model, compile=False, auto_wrap=True):
         if not self.dis_enabled:
-            return model
+            return model.to(self.device)
 
         if self.dis_cfg.cast_float16:
             assert self.dtype == torch.float16

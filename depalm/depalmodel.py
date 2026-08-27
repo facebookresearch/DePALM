@@ -6,6 +6,7 @@
 
 import time
 import datetime
+import json
 from dataclasses import dataclass
 from typing import Dict, Union
 from pathlib import Path
@@ -59,6 +60,16 @@ class Depalm(torch.nn.Module):
 
         self._init_finetuning()
 
+    def train(self, mode=True):
+        super().train(mode)
+        # Frozen backbones must stay deterministic; only the knowledge adapter trains.
+        self.feat_model.eval()
+        self.model_text.eval()
+        for name, module in self.model_text.named_modules():
+            if name.endswith("adapter_connector"):
+                module.train(mode)
+        return self
+
     def _init_finetuning(self):
         tune_cfg = self.config.finetune
 
@@ -106,6 +117,17 @@ class Depalm(torch.nn.Module):
                 single_prompt += self.config.llm.special_answer_token
             # print(f'single_prompt "{single_prompt}"')
             formated_prompts.append(single_prompt)
+
+        if self.config.llm.loader == "qwen3":
+            formated_prompts = [
+                self.tokenizer.apply_chat_template(
+                    [{"role": "user", "content": prompt}],
+                    tokenize=False,
+                    add_generation_prompt=True,
+                    enable_thinking=False,
+                )
+                for prompt in formated_prompts
+            ]
 
         if label is not None: # Return data for training
             label = [
@@ -156,10 +178,14 @@ class Depalm(torch.nn.Module):
             text = self.tokenize_input(prompt, instruction, label)
 
         if generate:
+            generation_args = dict(self.config.llm.generation.args)
+            if not generation_args.get('do_sample', False):
+                for sampling_arg in ('temperature', 'top_p', 'top_k'):
+                    generation_args.pop(sampling_arg, None)
             out_tokens = self.model_text.generate(
                 input_ids=text.input_ids.to(self.accelerator.device),
                 attention_mask=text.attention_mask.to(self.accelerator.device),
-                **self.config.llm.generation.args,
+                **generation_args,
                 synced_gpus=self.config.distributed.fsdp,
                 use_cache=self.config.llm.model.use_cache,
             )
@@ -173,13 +199,15 @@ class Depalm(torch.nn.Module):
                 generated_tokens=generated_tokens,
             )
         else:
-            return self.model_text(
+            model_kwargs = dict(
                 input_ids=text.input_ids,
                 attention_mask=text.attention_mask,
                 labels=text.labels,
                 return_dict=True,
-                loss_smothing=self.config.training.loss_smothing
             )
+            if self.config.llm.loader != 'qwen3':
+                model_kwargs['loss_smothing'] = self.config.training.loss_smothing
+            return self.model_text(**model_kwargs)
 
     def load(self, checkpoint_file_path, remove_in_proj=False):
         state_dict = torch.load(checkpoint_file_path, map_location=torch.device('cpu'))
@@ -379,6 +407,26 @@ class DepalmTrainer:
 
             self.log.info(f"Evaluate at {state_id} on data split {data_name}")
             self.log.info(f"Metrics: {metric_dict}")
+
+            if save_as is not None:
+                DUMP_ANSWERS_PATH.mkdir(parents=True, exist_ok=True)
+                vqa_metric = self.metrics.task_metrics.get('vqa_accuracy')
+                per_sample_scores = (
+                    vqa_metric.score_samples(references, predictions)
+                    if vqa_metric is not None else [None] * len(predictions)
+                )
+                rows = []
+                for reference, prediction, score in zip(references, predictions, per_sample_scores):
+                    rows.append({
+                        'question_id': getattr(reference, 'question_id', None),
+                        'question': reference.input_text,
+                        'answers': getattr(reference, 'output_text_list', None),
+                        'prediction': prediction,
+                        'score': score,
+                        'features_path': reference.features_path,
+                    })
+                with (DUMP_ANSWERS_PATH / f'{save_as}.json').open('w') as output_file:
+                    json.dump(rows, output_file, indent=2, ensure_ascii=False)
 
         for d in self.accelerator.all_gather_any(metric_dict):
             if d is not None:

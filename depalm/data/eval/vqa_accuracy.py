@@ -63,40 +63,39 @@ class VQAAccuracyMetric(Metric):
 
         self.round_digits = 2
 
+    def score_sample(self, data_row, prediction: str) -> float:
+        prediction = self.processAnswer(prediction)
+        ground_truth = list(map(self.processAnswer, data_row.output_text_list))
+        accuracies = []
+        for answer_id, _ in enumerate(ground_truth):
+            matches = [
+                answer for other_id, answer in enumerate(ground_truth)
+                if answer == prediction and other_id != answer_id
+            ]
+            accuracies.append(min(1, float(len(matches)) / 3))
+        return float(sum(accuracies)) / len(accuracies)
+
+    def score_samples(self, references, predictions: List[str]) -> List[float]:
+        return [self.score_sample(row, prediction) for row, prediction in zip(references, predictions)]
+
     def compute(self, references, predictions: List[str]):
-        """Based on https://github.com/GT-Vision-Lab/VQA/blob/master/PythonEvaluationTools/vqaEvaluation/vqaEval.py"""
-        accQA = []
+        accQA = self.score_samples(references, predictions)
         accQuesType = {}
         accAnsType = {}
-
-        for data_row, resAns in zip(references, predictions):
-            resAns = self.processAnswer(resAns)
-
-            gtAcc  = []
-            gtAnswers = list(map(self.processAnswer, data_row.output_text_list))
-            for iGtAns, gtAnsDatum in enumerate(gtAnswers):
-                matchingAnsOther = [item for i_item, item in enumerate(gtAnswers) if item==resAns and i_item != iGtAns]
-                acc = min(1, float(len(matchingAnsOther))/3)
-                gtAcc.append(acc)
+        for data_row, accuracy in zip(references, accQA):
             if isinstance(data_row, VQADataRow):
                 quesType = data_row.question_type
                 ansType = data_row.answer_type
             else:
                 quesType, ansType = 'default', 'default'
-            avgGTAcc = float(sum(gtAcc))/len(gtAcc)
-            accQA.append(avgGTAcc)
-            if quesType not in accQuesType:
-                accQuesType[quesType] = []
-            accQuesType[quesType].append(avgGTAcc)
-            if ansType not in accAnsType:
-                accAnsType[ansType] = []
-            accAnsType[ansType].append(avgGTAcc)
+            accQuesType.setdefault(quesType, []).append(accuracy)
+            accAnsType.setdefault(ansType, []).append(accuracy)
 
         return {'vqa_accuracy': round(100*float(sum(accQA))/len(accQA), self.round_digits)}, {
-            'perQuestionType': {quesType: round(100*float(sum(accQuesType[quesType]))/len(accQuesType[quesType]), self.round_digits) for quesType in accQuesType},
-            'perAnswerType': {ansType:  round(100*float(sum(accAnsType[ansType]))/len(accAnsType[ansType]), self.round_digits) for ansType in accAnsType}
+            'perQuestionType': {quesType: round(100*float(sum(values))/len(values), self.round_digits) for quesType, values in accQuesType.items()},
+            'perAnswerType': {ansType: round(100*float(sum(values))/len(values), self.round_digits) for ansType, values in accAnsType.items()}
         }
-    
+
     def processAnswer(self, inText):
         inText = inText.replace('\n', ' ')
         inText = inText.replace('\t', ' ')

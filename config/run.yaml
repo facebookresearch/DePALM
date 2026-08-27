@@ -1,10 +1,10 @@
 defaults:
   - _self_
   - dataset: null
-  - experiment: null
-  - mod: null
   - feat_model: clip-vit-L # eva-clip-L
   - llm: llama
+  - experiment: null
+  - mod: null
   - override hydra/job_logging: colorlog
 
 seed: 0
@@ -223,14 +223,17 @@ dataset:
       batch_size: 16
       max_rows: null
       random_augment: yes
+      wrong_image: false
     val:
       batch_size: 1 # 1 -> for padding issues
       max_rows: null
       training_frac: 0.1 # Fraction [0;1] used for validation estimation during the training phase
       random_augment: no
+      wrong_image: false
     test:
       batch_size: 1 # 1 -> for padding issues
       max_rows: null
+      wrong_image: false
       random_augment: no
   insert_instruction: False # random, first, default, False
   instructions: []

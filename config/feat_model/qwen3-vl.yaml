@@ -1,0 +1,10 @@
+name: "/root/autodl-pub-RTX4090-hdd-1/models/Qwen3-VL-4B-Instruct"
+loader: qwen3_vl
+local_files_only: true
+load_float16: true
+knowledge_source: vlm_decoder
+source_layer: -1
+teacher_prompt: "Analyze the image and internally represent all useful visual facts, including objects, attributes, visible text, spatial relations, actions, and scene information."
+hidden_feature_shape: auto
+features_batch_axis: 0
+norm: null

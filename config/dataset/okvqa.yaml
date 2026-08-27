@@ -3,6 +3,7 @@ root: "depalm-data/okvqa"
 
 resize_image_size: 224
 test_on: val
+wrong_image_seed: 42
 
 insert_instruction: 0
 instructions:

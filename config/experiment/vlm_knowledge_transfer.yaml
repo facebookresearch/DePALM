@@ -1,0 +1,61 @@
+# @package _global_
+defaults:
+  - override /llm: qwen3
+  - override /feat_model: qwen3-vl
+  - _self_
+
+exp_name: vlm_knowledge_transfer
+
+adapter:
+  name: knowledge_tokens
+
+knowledge_adapter:
+  num_knowledge_tokens: 16
+  inject_layer: 20
+  adapter_dim: 1024
+  num_layers: 4
+  num_heads: 8
+  dropout: 0.1
+
+finetune:
+  prompt_tuning:
+    enable: false
+  feat_model:
+    unfreeze_norm: false
+    bias_tuning:
+      enable: false
+  text_model:
+    unfreeze_norm: false
+    bias_tuning:
+      enable: false
+
+training:
+  loss_label_only: true
+  loss_smothing: 0.0
+  epochs: 20
+  log_freq: 1
+  optimizer:
+    name: AdamW
+    args:
+      lr: 0.0002
+      weight_decay: 0.01
+      eps: 0.00000001
+
+dataset:
+  metric_eval_tokenize: false
+  resize_image_size: 224
+  insert_instruction: 0
+  instructions:
+    - "Output only a short answer. Do not explain or use a complete sentence.\nQuestion: {prompt}\nAnswer:"
+  splits:
+    train:
+      batch_size: 1
+    val:
+      batch_size: 1
+    test:
+      batch_size: 1
+
+distributed:
+  enable: false
+  float_type: bfloat16
+  cast_float16: false

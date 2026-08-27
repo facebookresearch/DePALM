@@ -7,7 +7,10 @@
 from typing import List, Dict, Tuple, Any, Union
 import evaluate
 from pathlib import Path
-from aac_metrics import evaluate as aac_evaluate
+try:
+    from aac_metrics import evaluate as aac_evaluate
+except ImportError:
+    aac_evaluate = None
 
 from ..data.data_base import DataRow, DataRowMultipleOutputs
 from .cccmetrics.tokenizer.ptbtokenizer import PTBTokenizer
@@ -109,6 +112,8 @@ class SimpleEvaluateMetricWrapper(BaseEvaluateMetricWrapper):
 
 class AacMetrics(Metric):
     def compute(self, references: List[DataRow], predictions: List[str], **kwargs) -> Tuple[Dict[str, float], Dict[str, Any]]:
+        if aac_evaluate is None:
+            raise ModuleNotFoundError("aac_metrics is required only for audio-caption metrics")
         references = [
             ref.output_text_list if isinstance(ref, DataRowMultipleOutputs) else [ref.output_text]
             for ref in references

@@ -143,6 +143,7 @@ class FeaturesDataset(Dataset):
         instruction_mode: Literal[None, False, 'no', 'default', 'random', 'first'] = None,
         auto_img_transforms=True,
         split_multirow_train=False,
+        subset_seed=42,
     ) -> None:
         self.root = root
         self.split = split
@@ -154,6 +155,7 @@ class FeaturesDataset(Dataset):
         self.instruction_mode = instruction_mode
         self.random_augment = random_augment
         self.split_multirow_train = split_multirow_train
+        self.subset_seed = subset_seed
 
         if logger is None:
             logger = logging.getLogger(self.__class__.__name__)
@@ -203,7 +205,7 @@ class FeaturesDataset(Dataset):
 
     def _limit_dataset_size(self, data: List[DataRow]) -> List[DataRow]:
         """ Takes only a part of the training dataset"""
-        random.shuffle(data)
+        random.Random(self.subset_seed).shuffle(data)
         max_rows = compute_cut(self.max_rows, len(self))
         if max_rows < len(data):
             prev_len = len(data)
@@ -266,6 +268,7 @@ class FeaturesDataset(Dataset):
             instructions=config.instructions,
             instruction_mode=config.insert_instruction,
             split_multirow_train=config.split_multirow_train,
+            subset_seed=int(config.get("subset_seed", 42)),
             **kwargs
         )
 

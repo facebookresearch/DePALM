@@ -2,7 +2,7 @@
 # Adapted from https://raw.githubusercontent.com/ylsung/VL_adapter/545fcbbdbbaec4c442de35567f6ae477ff4e8265/VL-T5/src/vqa_raw_data.py
 
 from pathlib import Path
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 import json
 import random
@@ -66,6 +66,23 @@ class VQADataset(FeaturesDataset):
         )
 
 class OkVqaDataset(FeaturesDataset):
+    def __init__(self, *args, wrong_image=False, wrong_image_seed=42, **kwargs):
+        self.wrong_image = wrong_image
+        self.wrong_image_seed = wrong_image_seed
+        super().__init__(*args, **kwargs)
+        if self.wrong_image and len(self.data) > 1:
+            source_paths = [row.features_path for row in self.data]
+            permutation = list(range(len(source_paths)))
+            rng = random.Random(self.wrong_image_seed)
+            for _ in range(1000):
+                rng.shuffle(permutation)
+                if all(source_paths[i] != source_paths[j] for i, j in enumerate(permutation)):
+                    break
+            else:
+                raise RuntimeError("Could not construct a wrong-image derangement")
+            for row, source_id in zip(self.data, permutation):
+                row.features_path = source_paths[source_id]
+
     def _preload_dataset(self):
         if self.split.value == "test":
             return []
@@ -91,7 +108,7 @@ class OkVqaDataset(FeaturesDataset):
                 input_text=row['question'],
                 question_id=row['question_id'],
                 features_path=str(coco_root / img_dir / img_file),
-                output_text=None,
+                output_text=Counter(answers).most_common(1)[0][0],
                 output_text_list=answers,
                 question_type=annotations_data['question_types'][cur_annotation['question_type']],
                 answer_type=cur_annotation['answer_type'],
@@ -101,6 +118,16 @@ class OkVqaDataset(FeaturesDataset):
     def populate_data_row(self, data_row):
         data_row.input_features = Image.open(data_row.features_path).convert('RGB')
         super().populate_data_row(data_row)
+
+    @classmethod
+    def from_config(cls, config: OmegaConf, split, **kwargs):
+        split_cfg = config.splits[split.value]
+        return super().from_config(
+            config, split=split,
+            wrong_image=bool(split_cfg.get("wrong_image", False)),
+            wrong_image_seed=int(config.get("wrong_image_seed", 42)),
+            **kwargs,
+        )
 
 class AOkVqaDataset(OkVqaDataset):
     @staticmethod

@@ -119,3 +119,23 @@ def show_trainable_params_percent(logger, model, model_name):
             percentage = numel / trainable_size * 100
             logger.info(f'{name} [{category}]: {numel:,} parameters ({percentage:.2f}% of trainable)')
     return percentage
+
+def audit_trainable_parameters(logger, model):
+    """Log exact trainable names and fail if anything except the adapter is unfrozen."""
+    total = sum(parameter.numel() for parameter in model.parameters())
+    trainable = [
+        (name, parameter.numel())
+        for name, parameter in model.named_parameters()
+        if parameter.requires_grad
+    ]
+    trainable_total = sum(count for _, count in trainable)
+    logger.info(f"Total parameters: {total:,}")
+    logger.info(f"Trainable parameters: {trainable_total:,}")
+    for name, count in trainable:
+        logger.info(f"Trainable parameter: {name} ({count:,})")
+    forbidden = [name for name, _ in trainable if ".adapter_connector." not in name]
+    if forbidden:
+        raise RuntimeError(f"Frozen-backbone violation; unexpected trainable parameters: {forbidden}")
+    if not trainable:
+        raise RuntimeError("No trainable knowledge-adapter parameters found")
+    return {"total": total, "trainable": trainable_total, "names": [n for n, _ in trainable]}

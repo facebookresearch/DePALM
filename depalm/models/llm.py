@@ -133,3 +133,55 @@ class LlamaWrapper(LLMWrapperModel):
         un_decoder = unwrap(self.decoder)
         for id_l, layer in enumerate(un_decoder.layers):
             un_decoder.layers[id_l] = wrapper_fun(id_l, len(un_decoder.layers), layer)
+
+
+class Qwen3Wrapper(LLMWrapperModel):
+    """DePALM wrapper for the text-only Qwen3 causal decoder."""
+
+    @property
+    def word_embeding_dim(self) -> int:
+        return unwrap(self)._using_config.hidden_size
+
+    @property
+    def decoder(self):
+        return unwrap(self).model
+
+    def set_decoder(self, new_decoder):
+        unwrap(self).model = new_decoder
+
+    def wrap_blocks(self, wrapper_fun):
+        decoder = unwrap(self.decoder)
+        for layer_id, layer in enumerate(decoder.layers):
+            decoder.layers[layer_id] = wrapper_fun(layer_id, len(decoder.layers), layer)
+
+
+def load_qwen3_tokenizer(llm_cfg):
+    tokenizer = AutoTokenizer.from_pretrained(
+        llm_cfg.name,
+        local_files_only=llm_cfg.local_files_only,
+        trust_remote_code=False,
+        padding_side=llm_cfg.tokenizer.padding_side or "right",
+    )
+    if tokenizer.pad_token_id is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    return tokenizer
+
+
+def load_qwen3_model(llm_cfg, config):
+    model_config = AutoConfig.from_pretrained(
+        llm_cfg.name,
+        local_files_only=llm_cfg.local_files_only,
+        trust_remote_code=False,
+    )
+    model_config.use_cache = False
+    dtype = torch.bfloat16 if llm_cfg.load_float16 else torch.float32
+    model = AutoModelForCausalLM.from_pretrained(
+        llm_cfg.name,
+        config=model_config,
+        dtype=dtype,
+        local_files_only=llm_cfg.local_files_only,
+        low_cpu_mem_usage=True,
+        trust_remote_code=False,
+    )
+    model._using_config = model_config
+    return Qwen3Wrapper(model)

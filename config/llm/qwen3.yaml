@@ -1,0 +1,21 @@
+name: "/root/autodl-pub-RTX4090-hdd-1/models/Qwen3-1.7B-Instruct"
+loader: qwen3
+local_files_only: true
+load_float16: true
+add_eos: true
+special_answer_token: null
+special_answer_prompt: null
+model:
+  name: ${..name}
+  revision: main
+  use_cache: false
+tokenizer:
+  name: ${..name}
+  revision: main
+  padding_side: right
+  pad_token: null
+generation:
+  args:
+    do_sample: false
+    num_beams: 1
+    max_new_tokens: 8

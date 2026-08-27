@@ -19,7 +19,6 @@ import torch.multiprocessing as mp
 from torch.profiler import profile, ProfilerActivity
 from transformers.models.llama.modeling_llama import LlamaRMSNorm
 
-from .utils.patchs import ALL_PATCHS # Keep the import as it is required for patching
 from .utils.utility import get_effective_batch_size, unwrap, log_mem_info, absolute_data_dir_path
 from .utils.distributed import IAccelerator
 from .data.data import DATASETS, load_dataset_from_config
@@ -29,7 +28,7 @@ from .models.finetuning import apply_prompt_tuning
 from .models.finetuning import BiasTunerWrapper
 from .optim.optimizer import create_optimizer
 from .optim.scheduler import create_scheduler
-from .models.utils import freeze_whole_model, unfreeze_parameters_of_layers_types, show_trainable_params_percent
+from .models.utils import freeze_whole_model, unfreeze_parameters_of_layers_types, show_trainable_params_percent, audit_trainable_parameters
 from .depalmodel import Depalm, DepalmTrainer
 
 
@@ -72,12 +71,15 @@ def fix_config(config):
 def build_depalm(config, accelerator) -> Depalm:
     fix_config(config)
 
+    if config.llm.loader in {'opt', 'llama', 'vicuna'}:
+        from .utils.patchs import ALL_PATCHS  # noqa: F401
+
     with accelerator.main_process_first():
         tokenizer = TOKENIZER_LOADERS[config.llm.loader](config.llm)
         model_text = LLM_LOADERS[config.llm.loader](config.llm, config)
         feat_model, feat_transform = FEAT_LOADERS[config.feat_model.loader](config.feat_model, config)
 
-    if config.feat_model.load_float16:
+    if config.feat_model.load_float16 and config.feat_model.loader != "qwen3_vl":
         feat_model = feat_model.half()
 
     ##### Freeze & fine-tune models #####
@@ -123,11 +125,12 @@ def build_depalm(config, accelerator) -> Depalm:
 
     ##### Load model checkpoint #####
     if config.load_model:
-        config.load_model = config.load_model.replace('-', '_')
         load_path = config.load_model
         accelerator.log.info(f"Loading checkpoint from {load_path}...")
         depalm_model.load(load_path, remove_in_proj=config.finetune.remove_in_proj)
     show_trainable_params_percent(accelerator.log, depalm_model, 'Depalm model')
+    if config.llm.loader == "qwen3":
+        audit_trainable_parameters(accelerator.log, depalm_model)
 
     ##### Wrap the model (DDP / FSDP) #####
     if config.compile:
